@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Air mouse webcam test</title>
+<style>
+:root{color-scheme:light dark}
+body{margin:0;padding:16px;font:16px system-ui,sans-serif}
+.row{display:flex;flex-wrap:wrap;gap:16px;align-items:flex-start}
+video{width:min(240px,40vw);transform:scaleX(-1);border-radius:8px;background:#000}
+#area{position:relative;height:60vh;border:2px solid #888;border-radius:8px;margin-top:12px;display:flex;overflow:hidden}
+#play{position:relative;flex:2}
+#list{flex:1;overflow:auto;border-left:2px solid #888;padding:0 12px}
+#target{position:absolute;width:70px;height:70px;border-radius:50%;background:#e8871e;left:40%;top:40%}
+#cur{position:absolute;width:20px;height:20px;margin:-10px;border-radius:50%;border:3px solid #1877f2;pointer-events:none;left:50%;top:50%}
+#cur.down{background:#1877f2}
+button{font:inherit;padding:8px 16px}
+</style>
+</head>
+<body>
+<div class="row">
+<video id="video" muted playsinline></video>
+<div>
+<p><button id="start">Start camera</button> <label>Sensitivity <input id="sens" type="range" min="1" max="3.5" step=".1" value="2"></label></p>
+<p><b>Move:</b> point with your index finger.<br><b>Click:</b> pinch thumb and index finger.<br><b>Scroll:</b> pinch thumb and middle finger, then move up or down. Squeeze closer to scroll faster.<br><b>Pause:</b> make a fist.</p>
+<p id="status">Press Start camera.</p>
+</div>
+</div>
+<div id="area"><div id="play"><div id="target"></div></div><div id="list"></div><div id="cur"></div></div>
+<script type="module">
+const $=id=>document.getElementById(id),say=t=>$("status").textContent=t;
+for(let i=1;i<=100;i++)$("list").insertAdjacentHTML("beforeend",`<p>Scroll line ${i}</p>`);
+const CDN="https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14";
+let cx=.5,cy=.5,clicking=false,scrollY=null,score=0,lastT=-1,model;
+const dist=(a,b)=>Math.hypot(a.x-b.x,(a.y-b.y)*($("video").videoHeight/$("video").videoWidth));
+const clamp=v=>Math.min(1,Math.max(0,v));
+function click(){
+  const c=$("cur").getBoundingClientRect(),t=$("target").getBoundingClientRect();
+  const x=c.x+c.width/2,y=c.y+c.height/2;
+  if(x>t.left&&x<t.right&&y>t.top&&y<t.bottom){
+    score++;$("target").style.left=Math.random()*80+"%";$("target").style.top=Math.random()*80+"%";
+  }
+  say("Targets hit: "+score);
+}
+function use(p){
+  if(!p){scrollY=null;clicking=false;say("Show your hand to the camera. Targets hit: "+score);return}
+  const size=dist(p[0],p[9]),far=i=>dist(p[0],p[i])/size;
+  if([8,12,16,20].every(i=>far(i)<1.2)){scrollY=null;clicking=false;return}
+  const index=dist(p[4],p[8])/size,middle=dist(p[4],p[12])/size;
+  if(middle<.35&&middle<index){
+    if(scrollY!==null){const speed=middle<.18?5:2.5;$("list").scrollTop+=(p[9].y-scrollY)*innerHeight*speed}
+    scrollY=p[9].y;return;
+  }
+  scrollY=null;
+  // hold the cursor still while the fingers close, so clicks do not slip
+  if(index>.5){
+    const s=+$("sens").value;
+    cx+=(clamp(.5+(.5-p[8].x)*s)-cx)*.35;
+    cy+=(clamp(.5+(p[8].y-.5)*s)-cy)*.35;
+    $("cur").style.left=cx*100+"%";$("cur").style.top=cy*100+"%";
+  }
+  if(!clicking&&index<.3){clicking=true;click()}
+  else if(index>.45)clicking=false;
+  $("cur").classList.toggle("down",clicking);
+}
+function loop(){
+  const v=$("video");
+  if(v.currentTime!==lastT){lastT=v.currentTime;use(model.detectForVideo(v,performance.now()).landmarks[0])}
+  requestAnimationFrame(loop);
+}
+$("start").onclick=async()=>{
+  $("start").disabled=true;
+  try{
+    say("Loading hand tracking, this needs internet…");
+    const {FilesetResolver,HandLandmarker}=await import(CDN+"/vision_bundle.mjs");
+    model=await HandLandmarker.createFromOptions(await FilesetResolver.forVisionTasks(CDN+"/wasm"),{
+      baseOptions:{modelAssetPath:"https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task"},
+      runningMode:"VIDEO",numHands:1});
+    $("video").srcObject=await navigator.mediaDevices.getUserMedia({video:{facingMode:"user"}});
+    await $("video").play();
+    loop();
+  }catch(e){say("Could not start: "+e.message);$("start").disabled=false}
+};
+</script>
+</body>
+</html>
