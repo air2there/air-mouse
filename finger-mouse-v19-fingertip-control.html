@@ -1,0 +1,290 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#101722">
+<title>Finger Mouse — Rebuilt V19</title>
+<style>
+:root{color-scheme:dark;--bg:#101722;--panel:#192535;--line:#33465d;--text:#eef5ff;--muted:#a9b9cc;--accent:#50d7ae}
+*{box-sizing:border-box}
+body{margin:0;padding:clamp(10px,2vw,22px);background:var(--bg);color:var(--text);font:15px/1.45 system-ui,-apple-system,Segoe UI,sans-serif}
+h1{font-size:clamp(20px,3vw,27px);margin:0 0 5px}
+.sub{color:var(--muted);margin:0 0 16px}
+main{max-width:1200px;margin:auto}
+.top{display:grid;grid-template-columns:minmax(280px,520px) minmax(280px,1fr);gap:16px;align-items:start}
+.cameraCard,.controlCard,.demoCard{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:12px}
+.camera{position:relative;width:100%;aspect-ratio:4/3;background:#05090e;border-radius:9px;overflow:hidden}
+video,canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+video{transform:scaleX(-1)} canvas{pointer-events:none}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+button,select{font:inherit;border:1px solid var(--line);border-radius:9px;padding:9px 13px;background:#26394f;color:var(--text)}
+button.primary{background:#167b69;border-color:#239c83}
+button:disabled{opacity:.5}
+#status{margin-top:10px;padding:10px;border-radius:9px;background:#101a27;color:#d9e9f9;min-height:42px}
+#readout{font-size:13px;color:var(--muted);margin-top:8px;overflow-wrap:anywhere}
+.settings{display:grid;grid-template-columns:1fr 1fr;gap:8px 14px;margin-top:12px}
+.settings label{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--muted)}
+input[type=range]{width:100%;accent-color:var(--accent)}
+.instructions{color:#d4e0ed;font-size:14px;margin:12px 0 0;padding-left:20px}
+.instructions li{margin:5px 0}
+.demoCard{margin-top:16px}
+.demo{height:360px;display:grid;grid-template-columns:2fr 1fr;border:1px solid var(--line);border-radius:10px;overflow:hidden}
+#play{position:relative;background:radial-gradient(ellipse at 40% 30%,#2a4058,#172433)}
+#target{position:absolute;left:43%;top:42%;width:52px;height:52px;border-radius:50%;background:#ff9b35;box-shadow:0 0 0 8px #ff9b3528}
+#cursor{position:absolute;left:50%;top:50%;width:22px;height:22px;margin:-11px;border-radius:50%;border:3px solid #fff;background:#42b7ff88;box-shadow:0 0 0 3px #09111c;z-index:2;pointer-events:none}
+#cursor.click{background:#ffbd48}
+#scrollPanel{overflow:auto;background:#111b27;border-left:1px solid var(--line);padding:8px 12px;overscroll-behavior:contain}
+#scrollPanel p{padding:7px;margin:0;border-bottom:1px solid #263749;color:#d6e2ef}
+.note{font-size:12px;color:var(--muted);margin-top:9px}
+@media(max-width:760px){.top{grid-template-columns:1fr}.demo{height:300px}.settings{grid-template-columns:1fr 1fr}}
+@media(max-width:420px){body{padding:9px}.demo{height:260px;grid-template-columns:1.5fr 1fr}.settings{grid-template-columns:1fr 1fr}.cameraCard,.controlCard,.demoCard{padding:9px}}
+</style>
+</head>
+<body>
+<main>
+<h1>Finger Mouse — Rebuilt V19</h1>
+<p class="sub">Hand-only camera control · two-axis pointer · two-finger scrolling · thumb-index click</p>
+<div class="top">
+<section class="cameraCard">
+  <div class="camera"><video id="video" autoplay muted playsinline></video><canvas id="overlay"></canvas></div>
+  <div class="row">
+    <button class="primary" id="start">Start camera</button>
+    <button id="stop" disabled>Stop</button>
+    <select id="cameraFacing" aria-label="Camera">
+      <option value="user">Front camera</option><option value="environment">Back camera</option>
+    </select>
+  </div>
+  <div id="status">Press Start camera. Allow camera access when Chrome asks.</div>
+  <div id="readout">Hands: 0 · Mode: waiting</div>
+</section>
+<section class="controlCard">
+  <strong>Controls</strong>
+  <div class="settings">
+    <label>Pointer sensitivity <output id="sensOut">2.0</output><input id="sensitivity" type="range" min="1.0" max="3.5" step=".1" value="2.0"></label>
+    <label>Pointer smoothing <output id="smoothOut">0.35</output><input id="smoothing" type="range" min=".12" max=".8" step=".01" value=".35"></label>
+    <label>Scroll speed <output id="scrollOut">1.8×</output><input id="scrollSpeed" type="range" min=".5" max="4" step=".1" value="1.8"></label>
+    <label>Gesture tolerance <output id="gestureOut">1.0</output><input id="gesture" type="range" min=".75" max="1.35" step=".05" value="1"></label>
+  </div>
+  <ol class="instructions">
+    <li><b>Move pointer:</b> keep your index finger visible in any direction: vertical, horizontal or slightly slanted. Move your finger left/right/up/down or move your wrist/hand; the fingertip controls the pointer.</li>
+    <li><b>Scroll:</b> extend only index and middle fingers side-by-side. Move both fingertips up/down. Faster movement scrolls faster. Fold either finger to stop.</li>
+    <li><b>Click:</b> briefly pinch thumb and index fingertip, then fully release. One pinch makes one click.</li>
+    <li><b>Hand direction:</b> palm facing camera or back of hand facing camera are both supported. Up to two hands are detected; one hand controls the pointer.</li>
+  </ol>
+  <p class="note">Use a well-lit scene. Keep the hand fully in view, with fingers separated enough for the camera to distinguish them. The click gesture is detected anywhere; a target hit is counted only when the pointer overlaps the orange target. This page controls the demonstration area below; browser security does not let a normal webpage move the operating-system cursor globally.</p>
+</section>
+</div>
+<section class="demoCard">
+<strong>Interaction test area</strong>
+<div class="demo">
+  <div id="play"><div id="target"></div><div id="cursor"></div></div>
+  <div id="scrollPanel" aria-label="Scrollable test list"></div>
+</div>
+<div class="note">Move the blue pointer over the orange target using index-fingertip movement, then pinch thumb + index. The target registers when the pointer overlaps it. Scroll this list with the two-finger gesture.</div>
+</section>
+</main>
+<script type="module">
+const $=id=>document.getElementById(id);
+const video=$("video"),canvas=$("overlay"),ctx=canvas.getContext("2d");
+const CDN="https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14";
+const LINKS=[[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[0,9],[9,10],[10,11],[11,12],[0,13],[13,14],[14,15],[15,16],[0,17],[17,18],[18,19],[19,20],[5,9],[9,13],[13,17]];
+let landmarker=null,stream=null,raf=0,lastVideoTime=-1,primaryCenter=null;
+let filteredX=null,filteredY=null,lastRawX=null,lastRawY=null,lastMoveAt=0;
+let scrollY=null,scrollAt=0,clickArmed=true,lastClickAt=0,score=0;
+let pinchFrames=0,releaseFrames=0;
+const clamp=(v,a=0,b=1)=>Math.max(a,Math.min(b,v));
+const dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
+const status=t=>$("status").textContent=t;
+for(let i=1;i<=120;i++)$("scrollPanel").insertAdjacentHTML("beforeend",`<p>Scrollable item ${String(i).padStart(3,"0")}</p>`);
+function setCanvas(){const w=video.videoWidth||640,h=video.videoHeight||480;if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h}}
+function drawHands(hands=[]){
+ setCanvas();ctx.clearRect(0,0,canvas.width,canvas.height);
+ // The preview video is mirrored with CSS. Mirror the canvas drawing too,
+ // otherwise the skeleton appears on the opposite side of the preview.
+ ctx.save();
+ ctx.translate(canvas.width,0);
+ ctx.scale(-1,1);
+ hands.forEach((p,hi)=>{
+  ctx.lineWidth=Math.max(2,canvas.width/260);ctx.lineCap="round";ctx.strokeStyle=hi===0?"#3de0ad":"#63a9ff";
+  for(const [a,b] of LINKS){ctx.beginPath();ctx.moveTo(p[a].x*canvas.width,p[a].y*canvas.height);ctx.lineTo(p[b].x*canvas.width,p[b].y*canvas.height);ctx.stroke()}
+  p.forEach((q,i)=>{ctx.beginPath();ctx.arc(q.x*canvas.width,q.y*canvas.height,i===8?canvas.width/65:canvas.width/125,0,Math.PI*2);ctx.fillStyle=i===8?"#ffbd48":"#f4f8ff";ctx.fill()});
+ });
+ ctx.restore();
+}
+function angleAt(a,b,c){
+ const u={x:a.x-b.x,y:a.y-b.y},v={x:c.x-b.x,y:c.y-b.y};
+ const d=Math.max(1e-6,Math.hypot(u.x,u.y)*Math.hypot(v.x,v.y));
+ return Math.acos(clamp((u.x*v.x+u.y*v.y)/d,-1,1))*180/Math.PI;
+}
+function fingerIsExtended(p,mcp,pip,tip){
+ // Use the 3D landmark geometry so a finger pointing sideways in the camera
+ // image is still recognized. The reach ratio is direction-independent.
+ const a=p[mcp],b=p[pip],c=p[tip];
+ const angle=angleAt(a,b,c);
+ const d3=(u,v)=>Math.hypot(u.x-v.x,u.y-v.y,(u.z||0)-(v.z||0));
+ const reach=d3(a,c)/Math.max(.001,d3(a,b)+d3(b,c));
+ return angle>(145*+$("gesture").value)||reach>.88;
+}
+function fingerStates(p){
+ return {
+  index:fingerIsExtended(p,5,6,8),
+  middle:fingerIsExtended(p,9,10,12),
+  ring:fingerIsExtended(p,13,14,16),
+  pinky:fingerIsExtended(p,17,18,20)
+ };
+}
+function handCenter(p){return {x:(p[0].x+p[5].x+p[9].x+p[13].x+p[17].x)/5,y:(p[0].y+p[5].y+p[9].y+p[13].y+p[17].y)/5}}
+function chooseHand(hands){
+ if(!primaryCenter)return hands[0];
+ let chosen=hands[0],best=Infinity;
+ for(const h of hands){const c=handCenter(h),d=Math.hypot(c.x-primaryCenter.x,c.y-primaryCenter.y);if(d<best){best=d;chosen=h}}
+ return chosen;
+}
+function updatePointer(p,now){
+ // The index fingertip is the pointer control point. Moving the wrist/hand
+ // moves the fingertip in the camera image; bending or straightening the
+ // index finger also moves that same point. Therefore both actions move the
+ // cursor in the same intuitive direction without competing vectors.
+ const tip=p[8];
+ const gain=+$("sensitivity").value;
+
+ // Use a broad, central active zone. The zone is mapped to the whole screen,
+ // so normal relaxed finger/wrist movement can reach every edge and corner.
+ // Camera preview is mirrored, so invert X only.
+ const left=.22,right=.78,top=.18,bottom=.82;
+ const x0=clamp((1-tip.x-left)/(right-left));
+ const y0=clamp((tip.y-top)/(bottom-top));
+ const rawX=clamp(.5+(x0-.5)*gain);
+ const rawY=clamp(.5+(y0-.5)*gain);
+
+ // Adaptive smoothing: smooth small tremor, follow deliberate movement quickly.
+ let alpha=+$("smoothing").value;
+ if(lastRawX!==null){
+  const dt=Math.max(.008,Math.min(.08,(now-lastMoveAt)/1000));
+  const speed=Math.hypot(rawX-lastRawX,rawY-lastRawY)/dt;
+  alpha=clamp(alpha*(1+Math.min(1.8,speed*.14)),.16,.92);
+ }
+ if(filteredX===null){filteredX=rawX;filteredY=rawY}else{
+  filteredX+=(rawX-filteredX)*alpha;
+  filteredY+=(rawY-filteredY)*alpha;
+ }
+ lastRawX=rawX;lastRawY=rawY;lastMoveAt=now;
+ $("cursor").style.left=(clamp(filteredX)*100)+"%";
+ $("cursor").style.top=(clamp(filteredY)*100)+"%";
+}
+function doClick(){
+ const c=$("cursor").getBoundingClientRect(),t=$("target").getBoundingClientRect();
+ const overlaps=!(c.right<t.left||c.left>t.right||c.bottom<t.top||c.top>t.bottom);
+ if(overlaps){
+  score++;$("target").style.left=(7+Math.random()*82)+"%";$("target").style.top=(7+Math.random()*82)+"%";
+  status("Click registered · Targets hit: "+score);
+ }else status("Click registered · Move the pointer onto the orange target to hit it.");
+}
+function processHands(hands){
+ const now=performance.now();
+ drawHands(hands);
+ if(!hands.length){
+  scrollY=null;scrollAt=0;clickArmed=true;pinchFrames=0;releaseFrames=0;primaryCenter=null;
+  $("readout").textContent="Hands: 0 · Mode: searching";
+  return;
+ }
+ const p=chooseHand(hands);primaryCenter=handCenter(p);
+ const f=fingerStates(p);
+ const state=`I:${+f.index} M:${+f.middle} R:${+f.ring} P:${+f.pinky}`;
+ // Scroll mode is checked before pinch mode. Thumb position is ignored:
+ // index + middle + an open thumb is still the two-finger scroll gesture.
+ const scrollPose=f.index&&f.middle&&!f.ring&&!f.pinky;
+ if(scrollPose){
+  pinchFrames=0;releaseFrames=0;clickArmed=true;
+  $("cursor").classList.remove("click");
+  const y=(p[8].y+p[12].y)/2;
+  if(scrollY!==null){
+   const dt=Math.max(.008,Math.min(.09,(now-scrollAt)/1000));
+   const dy=y-scrollY,velocity=Math.abs(dy)/dt;
+   const boost=1+Math.min(12,velocity*28);
+   const panel=$("scrollPanel"),max=panel.scrollHeight-panel.clientHeight;
+   panel.scrollTop=clamp(panel.scrollTop+dy*1250*(+$("scrollSpeed").value)*boost,0,max);
+  }
+  scrollY=y;scrollAt=now;
+  $("readout").textContent=`Hands: ${hands.length} · ${state} · SCROLL (thumb ignored)`;
+  return;
+ }
+
+ // Thumb-index pinch click with palm-size normalization and hysteresis.
+ // A short stable pinch produces one click; fingers must separate before
+ // the next click can arm.
+ const palmScale=Math.max(.025,dist(p[0],p[9]));
+ const pinchRatio=dist(p[4],p[8])/palmScale;
+ const pinchThreshold=.52/(+$("gesture").value);
+ const releaseThreshold=.78/(+$("gesture").value);
+ const pinching=pinchRatio<pinchThreshold;
+ const released=pinchRatio>releaseThreshold;
+ if(pinching){pinchFrames=Math.min(5,pinchFrames+1);releaseFrames=0}
+ else if(released){releaseFrames=Math.min(5,releaseFrames+1);pinchFrames=0}
+ else {pinchFrames=0;releaseFrames=0}
+
+ if(clickArmed&&pinchFrames>=3&&now-lastClickAt>400){
+  doClick();clickArmed=false;lastClickAt=now;
+ }
+ if(!clickArmed&&releaseFrames>=3)clickArmed=true;
+ if(pinching){
+  scrollY=null;scrollAt=0;$("cursor").classList.add("click");
+  $("readout").textContent=`Hands: ${hands.length} · ${state} · ${clickArmed?"PINCH":"CLICK"} · ${pinchRatio.toFixed(2)}`;
+  return;
+ }
+ $("cursor").classList.remove("click");
+ scrollY=null;scrollAt=0;
+
+ // All non-scroll, non-pinch hand poses remain pointer-controllable. This
+ // intentionally avoids requiring the index finger to point vertically.
+ updatePointer(p,now);
+ $("readout").textContent=`Hands: ${hands.length} · ${state} · MOVE`;
+ return;
+}
+async function frame(){
+ if(!landmarker||!stream)return;
+ if(video.readyState>=2&&video.currentTime!==lastVideoTime){
+  lastVideoTime=video.currentTime;
+  try{const result=landmarker.detectForVideo(video,performance.now());processHands(result.landmarks||[])}
+  catch(e){status("Tracking error: "+e.message)}
+ }
+ raf=requestAnimationFrame(frame);
+}
+async function start(){
+ $("start").disabled=true;
+ try{
+  status("Loading hand model… first start needs an internet connection.");
+  const vision=await import(CDN+"/vision_bundle.mjs");
+  const fileset=await vision.FilesetResolver.forVisionTasks(CDN+"/wasm");
+  landmarker=await vision.HandLandmarker.createFromOptions(fileset,{
+   baseOptions:{modelAssetPath:"https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task"},
+   runningMode:"VIDEO",numHands:2,minHandDetectionConfidence:.48,minHandPresenceConfidence:.48,minTrackingConfidence:.48
+  });
+  stream=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:$("cameraFacing").value,width:{ideal:1280},height:{ideal:720}}});
+  video.srcObject=stream;await video.play();setCanvas();
+  $("stop").disabled=false;status("Camera ready. Show one hand, palm or back facing the camera.");
+  lastVideoTime=-1;frame();
+ }catch(e){
+  status("Could not start camera/model: "+e.message+". Use HTTPS or localhost, and allow camera permission.");
+  $("start").disabled=false;
+  if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;
+ }
+}
+function stop(){
+ cancelAnimationFrame(raf);raf=0;
+ if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;video.srcObject=null;
+ landmarker?.close();landmarker=null;
+ drawHands([]);$("start").disabled=false;$("stop").disabled=true;
+ $("readout").textContent="Hands: 0 · Mode: stopped";status("Camera stopped.");
+ scrollY=null;scrollAt=0;primaryCenter=null;pinchFrames=0;releaseFrames=0;clickArmed=true;filteredX=filteredY=lastRawX=lastRawY=null;
+}
+$("start").addEventListener("click",start);$("stop").addEventListener("click",stop);
+$("cameraFacing").addEventListener("change",()=>{if(stream){stop();start()}});
+for(const [id,out,suffix] of [["sensitivity","sensOut",""],["smoothing","smoothOut",""],["scrollSpeed","scrollOut","×"],["gesture","gestureOut",""]]){
+ $(id).addEventListener("input",()=>$(out).textContent=$(id).value+suffix);
+}
+window.addEventListener("beforeunload",stop);
+</script>
+</body>
+</html>
