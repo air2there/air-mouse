@@ -1,0 +1,219 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>EyeHandMouse — Webcam Prototype</title>
+<style>
+:root{color-scheme:dark;--bg:#0b1020;--panel:#141c30;--line:#26334d;--muted:#9aa9c2;--text:#edf3ff;--blue:#62a7ff;--green:#55d6a2;--amber:#ffc56b}
+*{box-sizing:border-box}
+body{margin:0;background:radial-gradient(ellipse at 20% 0%,#1b2b4b 0%,var(--bg) 55%);color:var(--text);font:15px/1.5 system-ui,Segoe UI,Arial,sans-serif}
+main{max-width:1200px;margin:auto;padding:24px}
+h1{margin:0;font-size:clamp(26px,4vw,38px);letter-spacing:-.04em}
+.sub{color:var(--muted);margin:6px 0 20px}
+.toolbar,.panel{background:rgba(20,28,48,.94);border:1px solid var(--line);border-radius:16px;padding:16px}
+.toolbar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:16px}
+button{border:0;border-radius:10px;padding:11px 17px;font-weight:700;cursor:pointer;background:var(--blue);color:#071326}
+button.secondary{background:#263650;color:var(--text)}
+button:disabled{opacity:.5;cursor:not-allowed}
+#status{color:var(--muted);margin-left:auto}
+.layout{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(280px,.75fr);gap:16px}
+h2{font-size:17px;margin:0 0 12px}
+.camera{position:relative;background:#05080e;border-radius:12px;overflow:hidden;aspect-ratio:16/9}
+video,canvas{position:absolute;width:100%;height:100%;inset:0;object-fit:cover;transform:scaleX(-1)}
+canvas{pointer-events:none}
+.cameraHint{position:absolute;inset:auto 12px 12px;background:#07101dcc;padding:7px 10px;border-radius:8px;color:#c8d5e9;font-size:12px}
+.metrics{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.metric{background:#0d1526;border:1px solid #23314b;border-radius:11px;padding:12px}
+.metric small{display:block;color:var(--muted);font-size:12px}
+.metric strong{font-size:18px}
+.dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:#66758c;margin-right:6px}
+.dot.on{background:var(--green);box-shadow:0 0 9px #55d6a2}
+.screen{position:relative;aspect-ratio:16/9;border:2px solid #41516e;border-radius:12px;background:linear-gradient(145deg,#172a4b,#0d172a);overflow:hidden}
+.screen:before{content:"SIMULATED SCREEN";position:absolute;top:12px;left:14px;color:#91a4c4;font-size:10px;letter-spacing:.14em}
+.target{position:absolute;width:8px;height:8px;border-radius:50%;background:#7c91b5;transform:translate(-50%,-50%);opacity:.65}
+.gaze{position:absolute;width:22px;height:22px;border:2px solid #fff;border-radius:50%;background:#45a7ff66;box-shadow:0 0 18px #45a7ff;transform:translate(-50%,-50%);left:50%;top:50%;transition:left .07s linear,top .07s linear}
+.gaze:after{content:"";position:absolute;width:4px;height:4px;border-radius:50%;background:white;left:7px;top:7px}
+.screenLabel{position:absolute;bottom:10px;left:12px;color:#a9bad5;font-size:11px}
+.note{color:var(--muted);font-size:13px;margin:12px 0 0}
+.instructions{margin-top:16px}
+.instructions ol{margin:8px 0 0;padding-left:21px;color:#c3cee0}
+.instructions li{margin:5px 0}
+.warning{border-left:3px solid var(--amber);padding:9px 12px;background:#2b2418;border-radius:7px;color:#f5d9a9;font-size:13px;margin-top:12px}
+@media(max-width:800px){main{padding:14px}.layout{grid-template-columns:1fr}#status{width:100%;margin-left:0}}
+</style>
+</head>
+<body>
+<main>
+  <h1>EyeHandMouse <span style="color:#62a7ff">Prototype 0.1</span></h1>
+  <p class="sub">Webcam-based eye + hand tracking diagnostic. Camera processing stays in this browser tab.</p>
+  <div class="toolbar">
+    <button id="start">Start camera & tracking</button>
+    <button id="stop" class="secondary" disabled>Stop</button>
+    <span id="status"><span class="dot"></span>Camera stopped</span>
+  </div>
+
+  <div class="layout">
+    <section class="panel">
+      <h2>Live camera and landmarks</h2>
+      <div class="camera">
+        <video id="video" playsinline muted></video>
+        <canvas id="overlay"></canvas>
+        <div class="cameraHint">Keep your face visible; raise one hand into the camera view.</div>
+      </div>
+      <p class="note">For this first test, position the laptop so the webcam can see your face and your hand together. The preview is mirrored like a selfie camera.</p>
+    </section>
+    <section class="panel">
+      <h2>Tracking diagnostics</h2>
+      <div class="metrics">
+        <div class="metric"><small>Face</small><strong id="face">Not detected</strong></div>
+        <div class="metric"><small>Hands</small><strong id="hands">0 detected</strong></div>
+        <div class="metric"><small>Approx. gaze X</small><strong id="gx">—</strong></div>
+        <div class="metric"><small>Approx. gaze Y</small><strong id="gy">—</strong></div>
+        <div class="metric"><small>Camera FPS</small><strong id="fps">—</strong></div>
+        <div class="metric"><small>Hand gesture</small><strong id="gesture">—</strong></div>
+      </div>
+      <div class="warning">Gaze is an uncalibrated estimate from iris position, not an accurate point-of-regard measurement yet. Calibration and validation come next.</div>
+      <div class="instructions">
+        <h2 style="margin-top:16px">Simulated screen cursor</h2>
+        <div class="screen" id="screen">
+          <span class="target" style="left:8%;top:12%"></span><span class="target" style="left:50%;top:12%"></span><span class="target" style="left:92%;top:12%"></span>
+          <span class="target" style="left:8%;top:50%"></span><span class="target" style="left:50%;top:50%"></span><span class="target" style="left:92%;top:50%"></span>
+          <span class="target" style="left:8%;top:88%"></span><span class="target" style="left:50%;top:88%"></span><span class="target" style="left:92%;top:88%"></span>
+          <div class="gaze" id="gazeCursor"></div>
+          <span class="screenLabel">Approximate gaze indicator — not the Windows cursor</span>
+        </div>
+        <ol>
+          <li>Look left, centre and right without turning your head much.</li>
+          <li>Look up and down, then move your head slightly.</li>
+          <li>Raise your hand and open/close it; try a thumb-index pinch.</li>
+        </ol>
+      </div>
+    </section>
+  </div>
+</main>
+
+<script type="module">
+import {FilesetResolver, FaceLandmarker, HandLandmarker, DrawingUtils}
+  from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14";
+
+const $ = id => document.getElementById(id);
+const video = $("video"), canvas = $("overlay"), ctx = canvas.getContext("2d");
+let stream, faceTask, handTask, raf=0, running=false, lastVideoTime=-1;
+let frames=0, fpsStart=performance.now(), currentFps=0;
+const status = (msg,on=false)=>$("status").innerHTML=`<span class="dot ${on?"on":""}"></span>${msg}`;
+
+async function start(){
+  $("start").disabled=true;
+  try{
+    status("Requesting camera permission…");
+    stream=await navigator.mediaDevices.getUserMedia({
+      audio:false,video:{facingMode:"user",width:{ideal:1280},height:{ideal:720},frameRate:{ideal:30,max:30}}
+    });
+    video.srcObject=stream;
+    await video.play();
+    status("Loading face and hand AI models…");
+    const vision=await FilesetResolver.forVisionTasks(
+      "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm"
+    );
+    faceTask=await FaceLandmarker.createFromOptions(vision,{
+      baseOptions:{modelAssetPath:"https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task"},
+      runningMode:"VIDEO",numFaces:1
+    });
+    handTask=await HandLandmarker.createFromOptions(vision,{
+      baseOptions:{modelAssetPath:"https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task"},
+      runningMode:"VIDEO",numHands:2
+    });
+    canvas.width=video.videoWidth;canvas.height=video.videoHeight;
+    running=true;$("stop").disabled=false;
+    status("Tracking active",true);
+    loop();
+  }catch(err){
+    console.error(err);
+    status("Could not start: "+(err.message||err));
+    $("start").disabled=false;
+    if(stream)stream.getTracks().forEach(t=>t.stop());
+  }
+}
+function drawLine(a,b,color="#57d6a2",width=2){
+  ctx.strokeStyle=color;ctx.lineWidth=width;ctx.beginPath();
+  ctx.moveTo(a.x*canvas.width,a.y*canvas.height);
+  ctx.lineTo(b.x*canvas.width,b.y*canvas.height);ctx.stroke();
+}
+function dot(p,color="#fff",r=3){
+  ctx.fillStyle=color;ctx.beginPath();ctx.arc(p.x*canvas.width,p.y*canvas.height,r,0,Math.PI*2);ctx.fill();
+}
+function loop(){
+  if(!running)return;
+  if(video.readyState>=2 && video.currentTime!==lastVideoTime){
+    lastVideoTime=video.currentTime;
+    const now=performance.now();
+    const face=faceTask.detectForVideo(video,now);
+    const hand=handTask.detectForVideo(video,now);
+    ctx.clearRect(0,0,canvas.width,canvas.height);
+    $("face").textContent=face.faceLandmarks.length?"Detected":"Not detected";
+    $("hands").textContent=hand.landmarks.length+" detected";
+    $("gesture").textContent="No hand";
+    if(face.faceLandmarks.length){
+      const p=face.faceLandmarks[0];
+      // MediaPipe refined face mesh iris landmark groups:
+      // left iris 468–472, right iris 473–477; eye corners provide a rough normalisation.
+      const valid=p.length>=478;
+      if(valid){
+        const avg=(ids)=>({x:ids.reduce((s,i)=>s+p[i].x,0)/ids.length,y:ids.reduce((s,i)=>s+p[i].y,0)/ids.length});
+        const li=avg([468,469,470,471,472]), ri=avg([473,474,475,476,477]);
+        // Approximate eye corners: left eye 33/133, right eye 362/263.
+        const lc=avg([33,133]), rc=avg([362,263]);
+        const leftWidth=Math.max(.001,Math.abs(p[33].x-p[133].x));
+        const rightWidth=Math.max(.001,Math.abs(p[362].x-p[263].x));
+        const nx1=(li.x-p[133].x)/(p[33].x-p[133].x||.001);
+        const nx2=(ri.x-p[362].x)/(p[263].x-p[362].x||.001);
+        let x=Math.max(0,Math.min(1,(nx1+nx2)/2));
+        // Vertical iris position is estimated relative to eye centre; approximate only.
+        const top=avg([159,386]), bottom=avg([145,374]);
+        let y=Math.max(0,Math.min(1,(li.y+ri.y)/2 - ((top.y+bottom.y)/2) + .5));
+        // Map the eye-relative estimate into a useful illustrative range.
+        const sx=Math.max(0,Math.min(1,(x-.5)*1.8+.5));
+        const sy=Math.max(0,Math.min(1,(y-.5)*1.8+.5));
+        $("gx").textContent=(sx*100).toFixed(0)+"%";
+        $("gy").textContent=(sy*100).toFixed(0)+"%";
+        $("gazeCursor").style.left=(sx*100)+"%";
+        $("gazeCursor").style.top=(sy*100)+"%";
+        [li,ri].forEach(q=>dot(q,"#63b4ff",5));
+        [33,133,362,263,159,386,145,374].forEach(i=>dot(p[i],"#ffd166",2.5));
+      }else{
+        $("gx").textContent="Iris unavailable";$("gy").textContent="Iris unavailable";
+      }
+    }else{$("gx").textContent="—";$("gy").textContent="—";}
+    if(hand.landmarks.length){
+      for(const lm of hand.landmarks){
+        const links=[[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[5,9],[9,10],[10,11],[11,12],[9,13],[13,14],[14,15],[15,16],[13,17],[17,18],[18,19],[19,20],[0,17]];
+        links.forEach(([a,b])=>drawLine(lm[a],lm[b]));
+        lm.forEach(q=>dot(q,"#ffcf70",2.5));
+        const pinch=Math.hypot(lm[4].x-lm[8].x,lm[4].y-lm[8].y);
+        $("gesture").textContent=pinch<.055?"Pinch detected":"Hand visible";
+      }
+    }
+    frames++;
+    if(now-fpsStart>=1000){currentFps=frames*1000/(now-fpsStart);frames=0;fpsStart=now;$("fps").textContent=currentFps.toFixed(0);}
+  }
+  raf=requestAnimationFrame(loop);
+}
+function stop(){
+  running=false;cancelAnimationFrame(raf);
+  if(stream)stream.getTracks().forEach(t=>t.stop());
+  video.srcObject=null;ctx.clearRect(0,0,canvas.width,canvas.height);
+  $("start").disabled=false;$("stop").disabled=true;
+  ["face","hands","gx","gy","fps","gesture"].forEach(id=>$(id).textContent="—");
+  status("Camera stopped");
+}
+$("start").addEventListener("click",start);
+$("stop").addEventListener("click",stop);
+window.addEventListener("beforeunload",()=>{if(stream)stream.getTracks().forEach(t=>t.stop());});
+if(!navigator.mediaDevices?.getUserMedia){
+  status("Camera API unavailable. Open on localhost or HTTPS.");
+  $("start").disabled=true;
+}
+</script>
+</body>
+</html>
